@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI-Powered 3D Architectural Synthesizer</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">3D</div>
+      <h1>AI-Powered 3D Architectural Synthesizer</h1>
+    </div>
+    <nav class="mode-tabs" aria-label="Viewport Mode">
+      <button type="button" class="tab-btn active" data-view-mode="pbr" aria-pressed="true">3D PBR Mesh</button>
+      <button type="button" class="tab-btn" data-view-mode="splats" aria-pressed="false">Gaussian Splats</button>
+      <button type="button" class="tab-btn" data-view-mode="plan2d" aria-pressed="false">2D Floor Plan</button>
+    </nav>
+    <button type="button" id="btn-scene-graph" class="btn btn-sm" aria-expanded="false">Scene Graph</button>
+    <div class="topbar-actions">
+      <div class="export-group" role="group" aria-label="Export 3D Scene">
+        <a id="dl-glb" class="btn btn-sm disabled" href="#" download>GLB</a>
+        <a id="dl-gltf" class="btn btn-sm disabled" href="#" download>GLTF</a>
+        <a id="dl-obj" class="btn btn-sm disabled" href="#" download>OBJ</a>
+        <a id="dl-ply" class="btn btn-sm disabled" href="#" download>PLY</a>
+        <a id="dl-json" class="btn btn-sm disabled" href="#" download>JSON</a>
+      </div>
+      <button type="button" id="btn-webxr" class="btn btn-vr" disabled title="Enter WebXR VR (Meta Quest / WebXR Browser)">Enter VR (WebXR)</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="panel panel-left" aria-label="Synthesis Controls">
+      <section class="card">
+        <h2>1. Input Source</h2>
+        <div class="preset-row">
+          <label for="preset-select">Sample Presets</label>
+          <select id="preset-select"><option value="">— Select a preset or upload below —</option></select>
+        </div>
+        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload floor plan PNG, JPG, PDF, or DXF">
+          <input type="file" id="file-input" accept=".png,.jpg,.jpeg,.webp,.pdf,.dxf" hidden />
+          <p class="drop-title">Drop Floor Plan (PNG, JPG, PDF, DXF)</p>
+          <p class="drop-hint" id="file-label">or click to browse local file</p>
+        </div>
+        <details class="scale-calibration">
+          <summary>Set exact plan size (optional)</summary>
+          <p class="muted">Enter a labeled overall width or depth from the drawing to calibrate all room measurements.</p>
+          <div class="grid-2">
+            <div class="field"><label for="known-width-m">Overall width (m)</label><input type="number" id="known-width-m" min="1" max="100" step="0.01" placeholder="e.g. 15.27" /></div>
+            <div class="field"><label for="known-depth-m">Overall depth (m)</label><input type="number" id="known-depth-m" min="1" max="100" step="0.01" placeholder="Optional" /></div>
+          </div>
+        </details>
+        <div class="field">
+          <label for="prompt-input">Or Architectural Text Prompt</label>
+          <textarea id="prompt-input" rows="3" placeholder="e.g., 3-bedroom modern apartment floor plan with balcony and open kitchen"></textarea>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="style-select">PBR Style</label>
+            <select id="style-select">
+              <option value="modern_warm">Modern Warm Oak</option>
+              <option value="scandinavian_light">Scandinavian Light</option>
+              <option value="minimalist_concrete">Minimalist Concrete</option>
+              <option value="luxury_marble">Luxury Marble</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="provider-select">AI Parser</label>
+            <select id="provider-select">
+              <option value="auto" selected>Auto (Gemini / HF / OpenAI → Local)</option>
+              <option value="local">Fast Local</option>
+              <option value="huggingface">Hugging Face (Open LLM/VLM)</option>
+              <option value="gemini">Google Gemini</option>
+              <option value="openai">OpenAI Vision</option>
+            </select>
+          </div>
+        </div>
+        <div class="checks">
+          <label class="check-row"><input type="checkbox" id="chk-xatlas" /> Enable xatlas UV unwrap</label>
+          <label class="check-row"><input type="checkbox" id="chk-external-assets" /> Use Tripo/Meshy 3D assets (if key set)</label>
+        </div>
+        <button type="button" id="btn-synthesize" class="btn btn-primary btn-full">Synthesize 3D Space</button>
+      </section>
+
+      <section class="card" id="add-room-card">
+        <h2>2. Iterative Loop: Add Room</h2>
+        <div class="grid-2">
+          <div class="field">
+            <label for="add-room-name">Room Name</label>
+            <input type="text" id="add-room-name" value="Home Office" />
+          </div>
+          <div class="field">
+            <label for="add-room-type">Type</label>
+            <select id="add-room-type">
+              <option value="study">Study / Office</option>
+              <option value="bedroom">Bedroom</option>
+              <option value="living_room">Lounge</option>
+              <option value="bathroom">Bathroom</option>
+              <option value="balcony">Balcony</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="add-room-w">Width (m)</label>
+            <input type="number" id="add-room-w" value="3.6" step="0.2" min="2.0" max="8.0" />
+          </div>
+          <div class="field">
+            <label for="add-room-d">Depth (m)</label>
+            <input type="number" id="add-room-d" value="3.4" step="0.2" min="2.0" max="8.0" />
+          </div>
+        </div>
+        <button type="button" id="btn-add-room" class="btn btn-secondary btn-full" disabled>+ Append Room &amp; Re-Synthesize</button>
+        <div id="added-room-list" class="added-room-list" aria-live="polite"></div>
+      </section>
+    </aside>
+
+    <section class="viewport-wrap" aria-label="3D Spatial Viewport">
+      <div class="viewport-hud-top">
+        <div class="nav-pill-group" role="group" aria-label="Camera Navigation Mode">
+          <button type="button" class="pill active" id="nav-orbit">Orbit Inspect</button>
+          <button type="button" class="pill" id="nav-fps">First-Person (WASD)</button>
+          <button type="button" class="pill" id="nav-reset">Reset View</button>
+        </div>
+        <div class="hud-status" id="hud-status">Ready</div>
+      </div>
+      <div id="floorplan-tools" class="floorplan-tools hidden" aria-label="Floor plan drawing tools">
+        <div class="editor-tool-buttons" role="group" aria-label="Drawing tool">
+          <button type="button" class="pill active" data-editor-tool="select">Select / Move</button>
+          <button type="button" class="pill" data-editor-tool="room">Room</button>
+          <button type="button" class="pill" data-editor-tool="floor">Floor / Tile</button>
+          <button type="button" class="pill" data-editor-tool="wall">Wall</button>
+          <button type="button" class="pill" data-editor-tool="glass">Glass Wall</button>
+          <button type="button" class="pill" data-editor-tool="door">Door</button>
+          <button type="button" class="pill" data-editor-tool="window">Window</button>
+          <button type="button" class="pill" data-editor-tool="furniture">Object / Stairs</button>
+          <button type="button" class="pill" data-editor-tool="shape">Shape</button>
+          <button type="button" class="pill" data-editor-tool="text">Text</button>
+          <button type="button" class="pill" data-editor-tool="measure">Measure</button>
+          <button type="button" class="pill" data-editor-tool="erase">Erase</button>
+        </div>
+        <div class="editor-tool-options">
+          <input id="editor-room-name" type="text" value="New Room" aria-label="New room name" />
+          <select id="editor-room-type" aria-label="New room type">
+            <option value="living_room">Living Room</option><option value="bedroom">Bedroom</option>
+            <option value="kitchen">Kitchen</option><option value="bathroom">Bathroom</option>
+            <option value="dining_area">Dining Area</option><option value="study">Study</option>
+            <option value="balcony">Balcony</option><option value="terrace">Terrace</option>
+            <option value="staircase">Staircase</option><option value="floor_zone">Floor / Tile Zone</option>
+          </select>
+          <select id="editor-floor-material" aria-label="Floor or tile material">
+            <option value="oak_hardwood">Floor: Oak Hardwood</option>
+            <option value="walnut_hardwood">Floor: Walnut Wood</option>
+            <option value="ceramic_tile">Tiles: Ceramic</option>
+            <option value="travertine_tile">Tiles: Travertine</option>
+            <option value="marble_quartz">Tiles: Marble Quartz</option>
+            <option value="stone_paver">Tiles: Stone Paver</option>
+          </select>
+          <input id="element-search" type="search" placeholder="Search objects, stairs, glass..." aria-label="Search furniture elements" />
+          <select id="editor-furniture-type" aria-label="Furniture catalog"></select>
+          <select id="editor-grid-size" aria-label="Grid snap size">
+            <option value="0.1">Snap 0.1 m</option><option value="0.25" selected>Snap 0.25 m</option>
+            <option value="0.5">Snap 0.5 m</option><option value="1">Snap 1 m</option>
+          </select>
+          <label class="snap-toggle"><input id="editor-snap" type="checkbox" checked /> Snap</label>
+          <button type="button" id="btn-editor-undo" class="btn btn-sm" disabled>Undo</button>
+          <button type="button" id="btn-editor-redo" class="btn btn-sm" disabled>Redo</button>
+          <button type="button" id="btn-editor-clear" class="btn btn-sm">Clear</button>
+          <button type="button" id="btn-editor-import" class="btn btn-sm">Import Plan</button>
+          <input id="editor-plan-file" type="file" accept="application/json,.json" hidden />
+          <button type="button" id="btn-editor-save" class="btn btn-sm">Save Plan</button>
+          <button type="button" id="btn-editor-export-png" class="btn btn-sm">Export PNG</button>
+          <span id="editor-measure-readout" class="editor-measure-readout">Draw or edit your plan</span>
+        </div>
+      </div>
+      <div id="three-container" class="three-container"></div>
+      <canvas id="plan2d-canvas" class="plan2d-canvas hidden" aria-label="2D Floor Plan"></canvas>
+      <div id="mobile-pad" class="mobile-pad hidden" aria-label="Walkthrough Touch Controls">
+        <button type="button" data-move="fwd" aria-label="Move Forward">▲</button>
+        <div class="pad-mid">
+          <button type="button" data-move="left" aria-label="Move Left">◀</button>
+          <button type="button" data-move="back" aria-label="Move Backward">▼</button>
+          <button type="button" data-move="right" aria-label="Move Right">▶</button>
+        </div>
+      </div>
+      <div class="viewport-hud-bottom">
+        <span id="hud-telemetry">FPS: -- · Pos: (0.0, 0.0, 0.0)</span>
+        <span id="hud-controls-hint">Orbit: drag to look · Scroll to zoom · Double-click furniture, then drag to move</span>
+      </div>
+      <div id="loading-overlay" class="loading-overlay hidden" role="status" aria-live="polite">
+        <div class="spinner"></div>
+        <p id="loading-text">Creating your 3D model...</p>
+        <p id="loading-time" class="loading-time">Estimated time: about 8 seconds</p>
+      </div>
+    </section>
+
+    <aside class="panel panel-right" aria-label="Object editor and provider used">
+      <section class="card object-editor">
+        <h2>Edit 3D Object</h2>
+        <p id="editor-empty" class="muted">Click an item to select it. Double-click to edit, then drag the object itself to move it across the floor.</p>
+        <div id="editor-fields" class="hidden">
+          <p id="selected-object-label" class="selected-object-label"></p>
+          <div class="field">
+            <label for="object-name">Name</label>
+            <input type="text" id="object-name" />
+          </div>
+          <div class="field">
+            <label for="object-type">Replace with</label>
+            <select id="object-type">
+              <option value="sofa">Sofa</option>
+              <option value="loveseat">Loveseat</option>
+              <option value="bed_king">King Bed</option>
+              <option value="bed_queen">Queen Bed</option>
+              <option value="coffee_table">Coffee Table</option>
+              <option value="dining_table">Dining Table</option>
+              <option value="dining_chair">Chair</option>
+              <option value="barstool">Bar Stool</option>
+              <option value="kitchen_island">Kitchen Island</option>
+              <option value="kitchen_counter">Kitchen Counter</option>
+              <option value="vanity_sink">Vanity Sink</option>
+              <option value="tv_console">TV Console</option>
+              <option value="fridge">Refrigerator</option>
+              <option value="dresser">Dresser</option>
+              <option value="nightstand">Nightstand</option>
+              <option value="toilet">Toilet</option>
+              <option value="bathtub">Bathtub</option>
+              <option value="shower">Shower</option>
+              <option value="lamp">Lamp</option>
+              <option value="plant">Plant</option>
+              <option value="cabinet">Cabinet</option>
+              <option value="staircase">Staircase</option>
+              <option value="glass_partition">Glass Partition</option>
+              <option value="rug">Rug</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="object-material">Material</label>
+            <select id="object-material">
+              <option value="fabric_linen">Linen</option>
+              <option value="fabric_rug">Rug Fabric</option>
+              <option value="foliage_green">Foliage Green</option>
+              <option value="stone_paver">Stone Paver</option>
+              <option value="wood_oak">Oak</option>
+              <option value="wood_walnut">Walnut</option>
+              <option value="ceramic_white">White Ceramic</option>
+              <option value="ceramic_tile">Ceramic Tile</option>
+              <option value="brushed_steel">Brushed Steel</option>
+              <option value="brushed_brass">Brushed Brass</option>
+              <option value="marble_quartz">Quartz Marble</option>
+              <option value="plaster_warm">Warm Plaster</option>
+              <option value="glass_railing">Architectural Glass</option>
+            </select>
+          </div>
+          <label class="editor-section-label">Dimensions (meters)</label>
+          <div class="grid-3">
+            <div class="field"><label for="object-width">Width</label><input type="number" id="object-width" min="0.05" max="20" step="0.05" /></div>
+            <div class="field"><label for="object-height">Height</label><input type="number" id="object-height" min="0.02" max="10" step="0.05" /></div>
+            <div class="field"><label for="object-depth">Depth</label><input type="number" id="object-depth" min="0.05" max="20" step="0.05" /></div>
+          </div>
+          <label class="editor-section-label">Position (meters)</label>
+          <div class="grid-3">
+            <div class="field"><label for="object-x">X</label><input type="number" id="object-x" step="0.05" /></div>
+            <div class="field"><label for="object-y">Y</label><input type="number" id="object-y" step="0.05" /></div>
+            <div class="field"><label for="object-z">Z</label><input type="number" id="object-z" step="0.05" /></div>
+          </div>
+          <div class="field">
+            <label for="object-rotation">Rotation (degrees)</label>
+            <input type="number" id="object-rotation" step="5" />
+          </div>
+          <div id="mouse-transform-tools" class="mouse-transform-tools hidden">
+            <span>Mouse edit mode</span>
+            <div class="transform-mode-buttons" role="group" aria-label="Mouse transform mode">
+              <button type="button" class="pill active" data-transform-mode="translate">Move</button>
+              <button type="button" class="pill" data-transform-mode="rotate">Rotate</button>
+              <button type="button" class="pill" data-transform-mode="scale">Resize</button>
+            </div>
+            <small>Move: drag the object. Rotate: drag around its center. Resize: drag up or down. Apply Changes to save.</small>
+          </div>
+          <div class="editor-actions">
+            <button type="button" id="btn-save-object" class="btn btn-primary btn-full">Apply Changes</button>
+            <button type="button" id="btn-delete-object" class="btn btn-danger btn-full">Remove Object</button>
+          </div>
+        </div>
+      </section>
+      <section class="card scene-graph-card hidden" id="scene-graph-card">
+        <div class="scene-graph-heading"><h2>Scene Graph</h2><button type="button" id="btn-close-scene-graph" class="btn btn-sm">Close</button></div>
+        <p class="muted">Select a furniture item here or directly in the 3D view.</p>
+        <div id="scene-graph-tree" class="scene-graph-tree"></div>
+        <div id="room-editor-fields" class="room-editor-fields hidden">
+          <h3>Edit Selected Room</h3>
+          <p id="room-size-summary" class="muted"></p>
+          <div class="field"><label for="room-name-input">Room name</label><input id="room-name-input" type="text" /></div>
+          <div class="field"><label for="room-type-input">Room type</label>
+            <select id="room-type-input">
+              <option value="living_room">Living room</option><option value="dining_area">Dining area</option>
+              <option value="kitchen">Kitchen</option><option value="bedroom">Bedroom</option>
+              <option value="primary_bedroom">Primary bedroom</option><option value="bathroom">Bathroom</option>
+              <option value="study">Study / office</option><option value="entry">Entry</option>
+              <option value="hallway">Hallway</option><option value="closet">Closet</option>
+              <option value="balcony">Balcony</option><option value="terrace">Terrace</option>
+              <option value="staircase">Staircase</option><option value="floor_zone">Floor / Tile Zone</option>
+            </select>
+          </div>
+          <div class="field"><label for="room-floor-material">Floor / Tile material</label>
+            <select id="room-floor-material">
+              <option value="oak_hardwood">Oak Hardwood</option>
+              <option value="walnut_hardwood">Walnut Wood</option>
+              <option value="ceramic_tile">Ceramic Tiles</option>
+              <option value="travertine_tile">Travertine Tiles</option>
+              <option value="marble_quartz">Marble Quartz Tiles</option>
+              <option value="stone_paver">Stone Paver</option>
+            </select>
+          </div>
+          <button type="button" id="btn-save-room-info" class="btn btn-secondary btn-full">Apply Room / Floor Details</button>
+          <div class="room-structure-tools">
+            <span>Room layout</span>
+            <div class="grid-2">
+              <button type="button" id="btn-split-vertical" class="btn btn-sm">Split left / right</button>
+              <button type="button" id="btn-split-horizontal" class="btn btn-sm">Split top / bottom</button>
+            </div>
+            <div class="field"><label for="room-merge-target">Merge with adjacent room</label><select id="room-merge-target"></select></div>
+            <button type="button" id="btn-merge-rooms" class="btn btn-sm btn-full">Merge Rooms</button>
+          </div>
+        </div>
+        <div id="wall-editor-fields" class="room-editor-fields hidden">
+          <h3>Edit Selected Wall</h3>
+          <p id="wall-size-summary" class="muted"></p>
+          <div class="field"><label for="wall-material-input">Wall / Glass Type</label>
+            <select id="wall-material-input">
+              <option value="plaster_warm">Solid Plaster Wall (2.85 m)</option>
+              <option value="glass_railing">Glass Wall / Railing</option>
+              <option value="stone_paver">Stone Accent Wall</option>
+              <option value="wood_oak">Wood Partition</option>
+            </select>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label for="wall-height-input">Height (m)</label><input id="wall-height-input" type="number" min="0.4" max="6" step="0.1" value="2.85" /></div>
+            <div class="field"><label for="wall-thick-input">Thickness (m)</label><input id="wall-thick-input" type="number" min="0.05" max="0.6" step="0.02" value="0.16" /></div>
+          </div>
+          <div class="grid-2">
+            <button type="button" id="btn-save-wall" class="btn btn-secondary btn-sm">Apply Wall</button>
+            <button type="button" id="btn-delete-wall" class="btn btn-danger btn-sm">Delete Wall</button>
+          </div>
+        </div>
+      </section>
+      <section class="card">
+        <h2>Provider Used</h2>
+        <div id="provider-used" class="provider-used muted">Create a model to see which providers produced it.</div>
+      </section>
+    </aside>
+  </main>
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>
